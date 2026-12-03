@@ -21,7 +21,7 @@ from app.models import AllowlistUpdate
 from app.database import get_db
 from app.models import AuditLog, ScanRequest, ScanResponse, User
 from app.routers.auth import get_current_user
-from app.gpt_service import get_tool_proposal, summarise_results
+from app.openai_service import get_tool_proposal, summarise_results
 from app.validation import validate
 from app.docker_sandbox import run_nmap_in_sandbox
 from app.output_parser import parse_nmap_xml

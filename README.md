@@ -69,8 +69,8 @@ app/
 ├── config.py
 ├── database.py
 ├── docker_sandbox.py
-├── gpt_service.py
-├── gpt_service2.py
+├── openai_service.py
+├── ollama_service.py
 ├── mcp_tools.py
 ├── models.py
 ├── output_parser.py
