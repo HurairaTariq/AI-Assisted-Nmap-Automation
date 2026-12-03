@@ -85,7 +85,7 @@ def check_allowlist(target: str, user_allowlist: List[str]) -> ValidationResult:
         return ValidationResult(
             False,
             f"Target '{target}' is not on your registered allowlist. "
-            "Register it in your account settings before scanning."
+            "Add it to your allowlist before scanning."
         )
 
     return ValidationResult(True)

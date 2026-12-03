@@ -8,20 +8,25 @@
 ![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
 ![License](https://img.shields.io/badge/use-authorised%20only-red)
 
-<!-- Replace with a real recording: docs/demo.gif -->
-![Demo](docs/demo.gif)
+| Accepted: service detection | Rejected: target not on allowlist |
+|---|---|
+| ![Accepted scan](docs/accept.gif) | ![Rejected scan](docs/reject.gif) |
 
 ---
 
 ## What it does
 
 ```text
-"Detect services running on 127.0.0.1 on ports 22 and 80"
+"Detect services running on 172.20.10.3 on ports 80 and 443"
         ↓
-nmap -sV -p 22,80 -oX - 127.0.0.1   (validated, run in Docker)
+nmap -sV --version-intensity 5 -p 80,443 -oX - 172.20.10.3   (validated, run in Docker)
         ↓
-22/tcp  open  ssh   OpenSSH 9.6
-80/tcp  open  http  nginx 1.25
+80/tcp   open      http   nginx 1.31.10
+443/tcp  filtered  https
+
+"Scan google.com for ports 80 and 443"
+        ↓
+Rejected: target google.com is not on your registered allowlist. Nothing was executed.
 ```
 
 An LLM works out what the user wants. A deterministic validation engine decides whether it is allowed. The LLM never writes the command directly.
