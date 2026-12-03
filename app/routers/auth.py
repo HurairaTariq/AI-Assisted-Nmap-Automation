@@ -1,141 +1,87 @@
-    from datetime import datetime, timedelta
-
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
 from jose import JWTError, jwt
 from passlib.context import CryptContext
-from sqlalchemy import or_, select
-from sqlalchemy.ext.asyncio import AsyncSession
-
-from app.config import settings
+from datetime import datetime, timedelta
 from app.database import get_db
-from app.models import TokenResponse, User, UserCreate
-
+from app.models import User, TokenResponse, UserCreate
+from app.config import settings
+import hashlib
 
 router = APIRouter()
-
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+pwd_ctx = CryptContext(schemes=["argon2"], deprecated="auto")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
 
+# def hash_password(pw: str) -> str:
+#     return pwd_ctx.hash(pw)
+def hash_password(password: str):
+    return pwd_ctx.hash(password)
 
-def hash_password(password: str) -> str:
-    return pwd_context.hash(password)
-
-
-def verify_password(password: str, hashed_password: str) -> bool:
-    return pwd_context.verify(password, hashed_password)
-
+# def verify_password(plain: str, hashed: str) -> bool:
+#     return pwd_ctx.verify(plain, hashed)
+def verify_password(password: str, hashed_password: str):
+    return pwd_ctx.verify(password, hashed_password)
 
 def create_access_token(data: dict) -> str:
-    expire = datetime.utcnow() + timedelta(
-        minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
-    )
-    payload = data.copy()
-    payload.update({"exp": expire})
-
-    return jwt.encode(
-        payload,
-        settings.SECRET_KEY,
-        algorithm=settings.ALGORITHM,
-    )
-
+    exp = datetime.utcnow() + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+    return jwt.encode({**data, "exp": exp}, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 async def get_current_user(
     token: str = Depends(oauth2_scheme),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db)
 ) -> User:
-    credentials_exception = HTTPException(
+    cred_exc = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Invalid or expired authentication token",
+        detail="Invalid credentials",
         headers={"WWW-Authenticate": "Bearer"},
     )
-
     try:
-        payload = jwt.decode(
-            token,
-            settings.SECRET_KEY,
-            algorithms=[settings.ALGORITHM],
-        )
-        username: str | None = payload.get("sub")
-
-        if username is None:
-            raise credentials_exception
-
+        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+        username: str = payload.get("sub")
+        if not username:
+            raise cred_exc
     except JWTError:
-        raise credentials_exception
+        raise cred_exc
 
     result = await db.execute(select(User).where(User.username == username))
     user = result.scalar_one_or_none()
-
-    if user is None or not user.is_active:
-        raise credentials_exception
-
+    if not user or not user.is_active:
+        raise cred_exc
     return user
 
-
-@router.post("/register", status_code=status.HTTP_201_CREATED)
-async def register(
-    payload: UserCreate,
-    db: AsyncSession = Depends(get_db),
-):
-    username = payload.username.strip()
-    email = payload.email.lower().strip()
-
-    existing_user = await db.execute(
-        select(User).where(
-            or_(
-                User.username == username,
-                User.email == email,
-            )
-        )
-    )
-
-    if existing_user.scalar_one_or_none():
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Username or email already exists",
-        )
-
+@router.post("/register", status_code=201)
+async def register(payload: UserCreate, db: AsyncSession = Depends(get_db)):
+    existing = await db.execute(select(User).where(User.username == payload.username))
+    if existing.scalar_one_or_none():
+        raise HTTPException(400, "Username already taken")
     user = User(
-        username=username,
-        email=email,
+        username=payload.username,
+        email = payload.email.lower().strip(),
         hashed_pw=hash_password(payload.password),
     )
-
     db.add(user)
     await db.commit()
-
     return {"message": "User created successfully"}
-
 
 @router.post("/login", response_model=TokenResponse)
 async def login(
     form: OAuth2PasswordRequestForm = Depends(),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db)
 ):
     result = await db.execute(select(User).where(User.username == form.username))
     user = result.scalar_one_or_none()
-
-    if user is None or not verify_password(form.password, user.hashed_pw):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect username or password",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    access_token = create_access_token({"sub": user.username})
-
-    return {
-        "access_token": access_token,
-        "token_type": "bearer",
-    }
-
+    if not user or not verify_password(form.password, user.hashed_pw):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect username or password")
+    token = create_access_token({"sub": user.username})
+    return {"access_token": token}
 
 @router.get("/me")
 async def me(current_user: User = Depends(get_current_user)):
     return {
-        "id": str(current_user.id),
-        "username": current_user.username,
-        "email": current_user.email,
+        "id":         str(current_user.id),
+        "username":   current_user.username,
+        "email":      current_user.email,
         "allowlist": current_user.allowlist or [],
     }
